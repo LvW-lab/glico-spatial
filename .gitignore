@@ -1,0 +1,20 @@
+# The data and all results stay out of the repository
+data/*
+!data/README.md
+results/
+
+# Notebooks with outputs can embed data
+*.ipynb
+.ipynb_checkpoints/
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.Rhistory
+.RData
+.Rproj.user/
+.DS_Store
+.vscode/
+.idea/

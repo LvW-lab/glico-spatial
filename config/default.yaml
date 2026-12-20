@@ -1,0 +1,185 @@
+# Configuration for the GLICO spatial transcriptomics pipeline.
+# Copy this file, edit the paths, and pass it with --config.
+# The data are not part of this repository (see data/README.md).
+# Relative paths are resolved against the repository root; paths inside a sample
+# entry are relative to data_dir (absolute paths also work).
+
+data_dir: data
+results_dir: results
+figure_formats: [pdf, png] # every figure is saved in each of these formats
+figure_dpi: 300
+rscript: Rscript # or a full path, e.g. "C:/Program Files/R/R-4.4.1/bin/Rscript.exe"
+
+# ------------------------------------------------------------- 1. preprocess
+preprocess:
+  mt_prefix: "MT-"
+  normalization: pearson_residuals # pearson_residuals | log_normalize | sctransform (needs R)
+  n_top_genes: 3000 # variable genes kept (pearson_residuals) or flagged (log_normalize)
+  leiden_resolution: 1.0
+  random_state: 0
+
+# ----------------------------------------------------- 2. gene-set scoring
+scoring:
+  method: geseca # geseca | module (Seurat-style, scanpy score_genes) | both
+  smooth: true # 2-D LOESS over the spot coordinates (R/smooth_scores.R)
+  span: 0.02 # LOESS span (fraction of spots in each local fit)
+  normalize: true # rescale smoothed scores to [0, 1]
+
+# --------------------------------------------- 7. spatially weighted correlation
+spatial_correlation:
+  k_neighbors: 10
+
+# ------------------------------------------------------------------- 8. GWR
+gwr:
+  kernel: gaussian
+  n_permutations: 299
+  seed: 0
+
+# ------------------------------------------------------ 9. differential expression
+differential:
+  method: t-test
+  gsea_permutations: 1000
+  gsea_min_size: 15
+  gsea_max_size: 500
+  seed: 6
+
+# ================================================================== samples
+# One entry per Visium capture area. Optional blocks (gene_sets, external_dir,
+# layers, gradient, spatial_correlation, gwr, differential, ...) can be left out;
+# the step that needs them is then skipped for that sample.
+samples:
+  U3054_A1:
+    label: U3054
+    visium_dir: visium/U3054_A1/outs # Space Ranger 'outs' folder
+    gene_sets: gene_sets/map4.txt # GMT, scored in step 2
+    external_dir: external/U3054_A1 # per-spot tables merged in step 3 (CNV, regions, ...)
+
+    spatial_panels: # step 3: spatial maps of obs columns or genes
+      cnv: [chr7_smooth]
+      regions: [region, glico_sep]
+      programs:
+        [chr7_smooth, BIOCARTA_INTEGRIN_PATHWAY_smooth, HALLMARK_HYPOXIA_smooth,
+         VERHAAK_GLIOBLASTOMA_MESENCHYMAL_smooth, WU_CELL_MIGRATION_smooth,
+         HALLMARK_G2M_CHECKPOINT_smooth, HALLMARK_MYC_TARGETS_V1_smooth,
+         VERHAAK_GLIOBLASTOMA_PRONEURAL_smooth, HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION_smooth]
+      integrin_genes: [chr7_smooth, ITGB1, CAV1, TNS1, VCL, SHC1, FN1, MSN, MAP4K4]
+
+    regions: # step 4: tumour spots = feature above cutoff
+      feature: chr7_smooth # smoothed inferred copy number of chromosome 7
+      cutoff: 1.035
+      region_column: region # tumour spots are labelled Tumor_<region>
+      outlier_detection: false
+      reassign: # spots moved back to Organoid
+        - {label: Tumor_glico_1, column: glico_sep, value: rest}
+
+    layers: # step 5: concentric layers around a tumour core
+      core: Tumor_glico_1
+      n_layers: 7
+      distance: 300 # max centre-to-centre distance of neighbouring spots (full-res pixels)
+      restrict_to: {column: region, value: glico_1} # only layer spots inside this organoid
+      split_by: {column: glico_sep, values: [normoxia, hypoxia]}
+
+    gradient: # step 6
+      layer_key: layers_normoxia
+      genes: [FN1, COL1A2, ITGB1, ITGA5]
+
+    spatial_correlation: # step 7
+      features:
+        [HALLMARK_G2M_CHECKPOINT_smooth, HALLMARK_GLYCOLYSIS_smooth,
+         VERHAAK_GLIOBLASTOMA_MESENCHYMAL_smooth, SWEET_KRAS_TARGETS_UP_smooth,
+         WU_CELL_MIGRATION_smooth, EGFR_UP.V1_UP_smooth,
+         HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION_smooth, BIOCARTA_INTEGRIN_PATHWAY_smooth,
+         VERHAAK_GLIOBLASTOMA_PRONEURAL_smooth, HALLMARK_MYC_TARGETS_V1_smooth,
+         E2F1_UP.V1_UP_smooth, BENPORATH_ES_1_smooth, ZHANG_BREAST_CANCER_PROGENITORS_UP_smooth,
+         WP_MRNA_PROCESSING_smooth, HALLMARK_HYPOXIA_smooth]
+      genes: [FN1, ITGB1, ITGA5, MSN, CAV1]
+      figsize: [6, 5]
+
+    gwr: # step 8: y ~ x pairs
+      pairs:
+        - [BIOCARTA_INTEGRIN_PATHWAY_smooth, HALLMARK_HYPOXIA_smooth]
+        - [chr7_smooth, BIOCARTA_INTEGRIN_PATHWAY_smooth]
+        - [chr7_smooth, HALLMARK_HYPOXIA_smooth]
+
+  U3235_D1:
+    label: U3235
+    visium_dir: visium/U3235_D1/outs
+    gene_sets: gene_sets/neftel-states.txt
+    external_dir: external/U3235_D1
+
+    spatial_panels:
+      qc: [total_counts, n_genes_by_counts]
+      cnv: [chr7_smooth]
+      regions: [region]
+      programs:
+        [BIOCARTA_INTEGRIN_PATHWAY_smooth, HALLMARK_HYPOXIA_smooth,
+         VERHAAK_GLIOBLASTOMA_MESENCHYMAL_smooth, WU_CELL_MIGRATION_smooth,
+         HALLMARK_G2M_CHECKPOINT_smooth, HALLMARK_MYC_TARGETS_V1_smooth,
+         VERHAAK_GLIOBLASTOMA_PRONEURAL_smooth, HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION_smooth]
+      integrin_genes: [CAV1, TNS1, VCL, SHC1]
+
+    regions:
+      feature: chr7_smooth
+      cutoff: 1.012
+      region_column: region
+      outlier_detection: true # spatial outliers (Local Outlier Factor) -> Organoid
+
+    layers:
+      core: Tumor_Glico_3
+      n_layers: 7
+      distance: 300
+      restrict_to: {column: region, value: Glico_3}
+
+    gradient:
+      layer_key: layers
+      genes: [FN1, COL1A2, ITGB1, ITGA5]
+
+    spatial_correlation:
+      features:
+        [HALLMARK_G2M_CHECKPOINT, HALLMARK_GLYCOLYSIS, VERHAAK_GLIOBLASTOMA_MESENCHYMAL,
+         SWEET_KRAS_TARGETS_UP, WU_CELL_MIGRATION, EGFR_UP.V1_UP,
+         HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION, BIOCARTA_INTEGRIN_PATHWAY,
+         VERHAAK_GLIOBLASTOMA_PRONEURAL, HALLMARK_MYC_TARGETS_V1, E2F1_UP.V1_UP,
+         BENPORATH_ES_1, ZHANG_BREAST_CANCER_PROGENITORS_UP, WP_MRNA_PROCESSING, HALLMARK_HYPOXIA]
+      genes: [FN1, ITGB1, ITGA5, MSN, CAV1]
+      figsize: [12, 10]
+
+    gwr:
+      pairs:
+        - [BIOCARTA_INTEGRIN_PATHWAY_smooth, HALLMARK_HYPOXIA_smooth]
+        - [chr7_smooth, HALLMARK_HYPOXIA_smooth]
+
+    differential: # step 9: tumour inside the organoid vs. tumour spheres
+      groupby: tumor_region
+      group: Tumor_Glico_1
+      reference: Tumor_Spheres
+      gene_sets: gene_sets/c2.all.v2023.2.Hs.symbols.gmt
+      top_terms: 20
+
+# ======================================================= 10. sample integration
+integration:
+  samples: [U3054_A1, U3235_D1]
+  leiden_resolution: 1.0
+  random_state: 0
+  relabel: # applied to tumor_region before plotting
+    mapping: {Tumor_Spheres: Spheres}
+    collapse_prefix: Tumor # every other Tumor_<region> becomes Tumor
+  umap_panels:
+    regions: [tumor_region, library_id, clusters]
+    integrin_genes: [FN1, ITGB1, ITGA5, MSN, EZR, RDX, CAV1, TNS1, VCL, SHC1, TWIST1]
+    programs:
+      [BIOCARTA_INTEGRIN_PATHWAY_smooth, VERHAAK_GLIOBLASTOMA_MESENCHYMAL_smooth,
+       HALLMARK_HYPOXIA_smooth, VERHAAK_GLIOBLASTOMA_PRONEURAL_smooth, HALLMARK_G2M_CHECKPOINT_smooth]
+
+# ================================================= 11. gene-set effect volcanoes
+# Tables of per-gene-set effects (columns gene_set, beta, pval_adj[, comparison]),
+# produced outside this pipeline; see data/README.md.
+c2_volcano:
+  alpha: 0.05
+  highlight:
+    [REACTOME_SIGNALLING_TO_ERKS, REACTOME_MAP2K_AND_MAPK_ACTIVATION, WP_MAPK_CASCADE,
+     KEGG_MAPK_SIGNALING_PATHWAY]
+  tables:
+    - {path: gene_set_effects/DE_C2_U3054_GSC_vs_Org.tsv, comparison: U3054_GSC_vs_Org}
+    - {path: gene_set_effects/DE_C2_U3235_GSC_vs_Org.tsv, comparison: U3235_GSC_vs_Org}
+    - {path: gene_set_effects/DE_C2_U3235_Spheres_vs_Org.tsv, comparison: U3235_Spheres_vs_Org}
